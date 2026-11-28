@@ -8,7 +8,8 @@ statusline.original.sh are not covered.
 Asserts the two hard invariants across a grid of terminal widths, branch-name
 lengths and model-name lengths:
   1. no rendered line exceeds the usable width
-  2. never more than two lines
+  2. never more than two lines, or three in the narrow tier (usable < 68),
+     where the context figure gets a line of its own
 
 Catches the case tier-based sizing missed: content whose width depends on
 session state (branch, cwd, model display name) rather than on the terminal.
@@ -20,12 +21,11 @@ SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 BRANCHES = ["main", "feature/some-longer-branch-name",
             "feature/an-extremely-long-branch-name-that-keeps-going-and-going"]
 MODELS = ["Opus 5", "Opus 5 (1M context)"]
-# Starts at the narrowest terminal line ONE fits on with the longest branch
-# below (measured: 44 usable columns, i.e. 49 with padding 2) -- the pre-existing
-# narrow-tier floor, which width_test.sh marks XFAIL. Everything above it is
-# fair game, and that now includes the band from RL_MIN_WIDTH up, where the
+# Starts at 19, which the script floors to 20 usable columns: the narrow tier
+# budgets the branch against what line one has left, so nothing may overflow
+# however narrow the pane, including the band from RL_MIN_WIDTH up, where the
 # usage group is shown but has few columns to spare.
-WIDTHS = range(49, 245, 10)
+WIDTHS = range(19, 245, 10)
 # The cwd basename is rendered at the widest layouts and is capped by
 # CWD_MAX_LEN; vary it, since a long project directory was one of the ways
 # line one used to overflow.
@@ -83,8 +83,9 @@ def main():
                   lines = out.rstrip("\n").split("\n")
                   checked += 1
                   tag = (br, model, cols, cwd_name, extra_name)
-                  if len(lines) > 2:
-                      fails.append(tag + ("more than two lines",))
+                  max_lines = 3 if usable < 68 else 2
+                  if len(lines) > max_lines:
+                      fails.append(tag + (f"more than {max_lines} lines",))
                       continue
                   if not any(l.strip() for l in lines):
                       fails.append(tag + ("rendered nothing",))

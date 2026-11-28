@@ -219,7 +219,9 @@ for u in 200 180 160 155 150 145 140 135 130 125 120 116 110 105 100 95 90 85 80
     o=$(render "$MON" 12345 "$u")
     ws=$(printf '%s' "$o" | widths)
     while read -r c; do [ "$c" -gt "$u" ] && over=1; done <<< "$ws"
-    [ "$(printf '%s\n' "$ws" | wc -l | tr -d ' ')" -gt 2 ] && toomany=1
+    # Three lines in the narrow tier, where the context figure has its own.
+    max_lines=2; [ "$u" -lt 68 ] && max_lines=3
+    [ "$(printf '%s\n' "$ws" | wc -l | tr -d ' ')" -gt "$max_lines" ] && toomany=1
     # pace is given up BEFORE the per-model bar it annotates, so it can never
     # be the last thing standing.
     case "$o" in
@@ -229,7 +231,7 @@ for u in 200 180 160 155 150 145 140 135 130 125 120 116 110 105 100 95 90 85 80
     esac
 done
 [ "$over"    = 0 ] && ok "no line exceeds the usable width at any width" || bad "no line exceeds the usable width at any width"
-[ "$toomany" = 0 ] && ok "never more than two lines"                     || bad "never more than two lines"
+[ "$toomany" = 0 ] && ok "never more lines than the tier allows"         || bad "never more lines than the tier allows"
 [ "$orphan"  = 0 ] && ok "pace never outlives the per-model bar"         || bad "pace never outlives the per-model bar"
 [ "$shown"   = 1 ] && ok "pace is actually rendered somewhere in the sweep" || bad "pace is actually rendered somewhere in the sweep"
 # Line two is the group's own, so pace survives every width that fits a normal

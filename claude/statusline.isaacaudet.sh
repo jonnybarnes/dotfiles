@@ -380,18 +380,22 @@ esac
 
 # ===== Adaptive width tiers =====
 #
-# The rate-limit group always gets line two to itself, so tiers choose only how
-# much of LINE ONE to show. What that group contains is decided by measurement
-# at the end of the script, not here -- tiers cannot see how long the branch,
-# cwd or model name is, which is how content used to end up clipped. For the
-# same reason the model name and the CWD are not tiered either: they are
-# measured against what the rest of line one leaves, further down.
+# The rate-limit group always gets the last line to itself, so tiers choose
+# how much of what comes before it to show, and the narrow one that the token
+# bar gets a line too. What that group contains is decided by
+# measurement at the end of the script, not here -- tiers cannot see how long
+# the branch, cwd or model name is, which is how content used to end up
+# clipped. For the same reason the model name and the CWD are not tiered
+# either: they are measured against what the rest of line one leaves, further
+# down.
 #
 #  full    (≥150): ahead/behind, "◆ high" effort, cost
 #  wide    (68–149): the same with a shorter token bar and branch cap, and
 #                    below COMPACT_WIDTH with the branch budgeted to what is left
-#  narrow  (<68): model + branch + token bar only -- the usage group is
-#                 unaffected, it has its own line at every width
+#  narrow  (<68): model + cwd + branch on line one, the branch budgeted to what
+#                 is left; the token bar moves to a line of its own, so three
+#                 lines in all -- the usage group is unaffected, it has its own
+#                 line at every width
 #
 if   [ "$USABLE_WIDTH" -ge 150 ] 2>/dev/null; then width_tier="full"
 elif [ "$USABLE_WIDTH" -ge 68  ] 2>/dev/null; then width_tier="wide"
@@ -453,6 +457,7 @@ local_max="$BRANCH_MAX_LEN"
 
 # Line one is
 #   model │ cwd │ ⎇ branch ✔ ↑1 │ <bar> used/total pct% │ ◇ high │ $cost
+# or, in the narrow tier, just "model │ cwd │ ⎇ branch ✔".
 # tail_len is the width of everything in it but the model, the cwd and the
 # branch name. Those segments are appended below, so their width is added up
 # here rather than assumed: a flat 56 columns was three short of a four-digit
@@ -465,9 +470,9 @@ if [ -n "$g_branch" ]; then
         [ "${g_behind:-0}" -gt 0 ] && tail_len=$(( tail_len + 2 + ${#g_behind} ))
     fi
 fi
-$SHOW_TOKENS && tail_len=$(( tail_len + 3 + bar_w + 1 \
-    + ${#used_tokens} + 1 + ${#total_tokens} + 1 + ${#pct_used} + 1 ))
 if [ "$width_tier" != "narrow" ]; then
+    $SHOW_TOKENS && tail_len=$(( tail_len + 3 + bar_w + 1 \
+        + ${#used_tokens} + 1 + ${#total_tokens} + 1 + ${#pct_used} + 1 ))
     $SHOW_THINKING && tail_len=$(( tail_len + 3 + 2 + ${#thinking_label} ))
     [ -n "$cost_fmt" ] && tail_len=$(( tail_len + 3 + 1 + ${#cost_fmt} ))
 fi
@@ -498,6 +503,15 @@ if [ -n "$g_branch" ]; then
         local_max=$(( USABLE_WIDTH - $(vis_len "$out") - tail_len ))
         [ "$local_max" -lt 8  ] && local_max=8
         [ "$local_max" -gt 24 ] && local_max=24
+    # So it does in the narrow tier. The tier's cap of 12 only decides whether
+    # the cwd and the full model name are kept; once they are placed, columns
+    # left over are the branch's. The floor is still a readable stub, and never
+    # binds for a known model family: even at the 20-column minimum,
+    # "Sonnet │ ⎇ " and the dirty mark leave it 7.
+    elif [ "$width_tier" = "narrow" ]; then
+        local_max=$(( USABLE_WIDTH - $(vis_len "$out") - tail_len ))
+        [ "$local_max" -lt 6  ] && local_max=6
+        [ "$local_max" -gt 24 ] && local_max=24
     fi
     g_branch_display=$(truncate_str "$g_branch" "$local_max")
 
@@ -516,10 +530,14 @@ if [ -n "$g_branch" ]; then
     fi
 fi
 
-# Token bar
+# Token bar. The narrow tier gives it a line of its own: at the end of line one
+# it was the segment the renderer clipped when the branch was long, and the
+# context figure is the one worth keeping at any width. Moved whatever the
+# branch length, so the line count does not jump as the branch changes.
 if $SHOW_TOKENS; then
     token_bar=$(build_bar "$pct_used" "$bar_w")
-    out+="${sep}${token_bar} ${orange}${used_tokens}${dim}/${reset}${white}${total_tokens}${reset} ${dim}${pct_used}%${reset}"
+    if [ "$width_tier" = "narrow" ]; then out+=$'\n'; else out+="${sep}"; fi
+    out+="${token_bar} ${orange}${used_tokens}${dim}/${reset}${white}${total_tokens}${reset} ${dim}${pct_used}%${reset}"
 fi
 
 # Thinking and effort. The diamond is thinking state, the label is the effort
@@ -801,7 +819,7 @@ EOF
         #
         # Formatting the pair costs ~10 subprocesses (date has no portable
         # one-shot form here) on a line that redraws per keystroke, so it is
-        # skipped when line two provably cannot show them. RESET_COST
+        # skipped when the group's line provably cannot show them. RESET_COST
         # deliberately UNDER-estimates their combined width -- " ↺ 1:00am" and
         # " ↺ may 4, 1:00am" at their shortest -- so the ladder below, which
         # measures the real string, stays the thing that decides.
@@ -822,11 +840,12 @@ fi
 # Attach the rate-limit group on a line of its own, emitting the richest
 # variant that fits it.
 #
-# Line two is never shared with line one's segments, however wide the terminal
-# is. Squeezing the group onto line one is what used to cost the reset times
-# and the pace figure on a laptop-width window, and it made the layout jump
-# between one and two lines as the branch name or the cost changed width.
-# A full line to itself is worth more than the columns it wastes.
+# The group's line -- line two, or line three in the narrow tier, where the
+# token bar takes line two -- is never shared with other segments, however wide
+# the terminal is. Squeezing the group onto line one is what used to cost the
+# reset times and the pace figure on a laptop-width window, and it made the
+# layout jump between one and two lines as the branch name or the cost changed
+# width. A full line to itself is worth more than the columns it wastes.
 #
 # The extra-usage credits ride on the richest rung alone, so an account with
 # overage enabled sees them only on a terminal wide enough for the whole group

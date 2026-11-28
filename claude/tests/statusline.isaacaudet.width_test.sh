@@ -38,8 +38,8 @@ for ln in sys.stdin.read().rstrip('\n').split('\n'):
     print(sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in p))"; }
 
 pass=0; fail=0
-check() { # usable, branch, model, cost, [xfail-reason]
-    local u="$1" branch="$2" model="$3" cost="$4" xfail="${5:-}"
+check() { # usable, branch, model, cost
+    local u="$1" branch="$2" model="$3" cost="$4"
     local w=$(( u + OVERHEAD ))
     git -C "$REPO" checkout -q -B "$branch" 2>/dev/null; rm -f "$STATUSLINE_CACHE_DIR"/git-*
     local stdin="{\"model\":{\"display_name\":\"$model\"},\"cwd\":\"$REPO\",\"cost\":{\"total_cost_usd\":$cost},\"context_window\":{\"context_window_size\":200000,\"current_usage\":{\"input_tokens\":45000,\"cache_read_input_tokens\":30000}}}"
@@ -52,21 +52,27 @@ check() { # usable, branch, model, cost, [xfail-reason]
     local why=""
     # INVARIANT 1: never exceed the usable width
     [ "$over" = "1" ] && why="line exceeds usable width"
-    # INVARIANT 2: at most two lines
-    [ "$n" -gt 2 ] && why="${why:-more than two lines}"
-    # INVARIANT 3: the usage group always gets a line of its own, so that the
-    # reset times and the pace figure have room whatever line one holds. Below
-    # RL_MIN_WIDTH there is no group to wrap, so a single line is expected.
+    # INVARIANT 2: at most two lines, three in the narrow tier, where the
+    # context figure has a line of its own rather than be clipped off line one
+    local max_lines=2
+    [ "$u" -lt 68 ] && max_lines=3
+    [ "$n" -gt "$max_lines" ] && why="${why:-more than $max_lines lines}"
+    # INVARIANT 3: the usage group always gets a line of its own, the last, so
+    # that the reset times and the pace figure have room whatever line one
+    # holds. The count is exact, so the layout cannot jump with the branch.
+    # Below RL_MIN_WIDTH there is no group, so one line fewer is expected.
     if [ -z "$why" ]; then
-        if   [ "$u" -ge 35 ] && [ "$n" != "2" ]; then why="usage not on its own line"
-        elif [ "$u" -lt 35 ] && [ "$n" != "1" ]; then why="wrapped with no usage group"
+        local want=$max_lines
+        [ "$u" -lt 35 ] && want=$(( want - 1 ))
+        if [ "$n" != "$want" ]; then why="$n lines, expected $want"
+        elif [ "$u" -ge 35 ]; then
+            case "$(printf '%s\n' "$out" | tail -n 1 | sed $'s/\033\[[0-9;]*m//g')" in
+                5h*) ;; *) why="usage not on its own line" ;;
+            esac
         fi
     fi
 
     local label="usable=$u branch=${#branch}ch model='${model:0:12}' lines=$n max=$mx"
-    if [ -n "$xfail" ] && [ -n "$why" ]; then
-        echo "  XFAIL $label -- $why (known, pre-existing: $xfail)"; pass=$((pass+1)); return
-    fi
     if [ -z "$why" ]; then echo "  PASS  $label"; pass=$((pass+1))
     else echo "  FAIL  $label -- $why"
          printf '%s\n' "$out" | sed $'s/\033\[[0-9;]*m//g' | sed 's/^/          /'; fail=$((fail+1)); fi
@@ -78,15 +84,11 @@ M1="Opus 5"
 M2="Opus 5 (1M context)"
 
 echo "Sweep of usable widths, short branch:"
-for u in 200 155 150 130 116 110 100 95 85 75 68 67 60 50 40; do check "$u" "$SHORT" "$M1" 0.50; done
-# Narrow tier has a ~35-col floor; nothing can fit below that. Verified byte-identical
-# on the pre-change script, so not a regression.
-check 25 "$SHORT" "$M1" 0.50 "narrow tier floor ~35 cols"
+for u in 200 155 150 130 116 110 100 95 85 75 68 67 60 50 40 35 34 30 25 20; do check "$u" "$SHORT" "$M1" 0.50; done
 echo "Sweep with the real long model name:"
-for u in 200 150 116 100 85 68 40; do check "$u" "$SHORT" "$M2" 4.61; done
+for u in 200 150 116 100 85 68 40 30 20; do check "$u" "$SHORT" "$M2" 4.61; done
 echo "Sweep with a long branch name:"
-for u in 200 150 116 100 85 68; do check "$u" "$LONG" "$M2" 4.61; done
-check 40 "$LONG" "$M2" 4.61 "narrow tier floor ~43 cols with a long branch"
+for u in 200 150 116 100 85 68 67 60 50 44 40 35 34 30 25 20; do check "$u" "$LONG" "$M2" 4.61; done
 echo "Large cost figure:"
 for u in 116 85 68; do check "$u" "$SHORT" "$M1" 1234.56; done
 # ... and with a long branch, which is what makes the compact-tier branch budget
@@ -96,11 +98,12 @@ for u in 68 69 70 75 85; do check "$u" "$LONG" "$M1" 1234.56; done
 
 # Line one's head (model name, cwd) is chosen by measurement, not by tier: the
 # full name and the directory are shown whenever they fit beside the branch.
-line1() { # usable, branch, model -> line one with the colours stripped
-    git -C "$REPO" checkout -q -B "$2" 2>/dev/null; rm -f "$STATUSLINE_CACHE_DIR"/git-*
-    TERM_WIDTH=$(( $1 + OVERHEAD )) bash "$SCRIPT" <<<"{\"model\":{\"display_name\":\"$3\"},\"cwd\":\"$REPO\",\"cost\":{\"total_cost_usd\":0.5},\"context_window\":{\"context_window_size\":200000,\"current_usage\":{\"input_tokens\":45000,\"cache_read_input_tokens\":30000}}}" \
-        | sed -n 1p | sed $'s/\033\[[0-9;]*m//g'
+line() { # line number, usable, branch, model -> that line with the colours stripped
+    git -C "$REPO" checkout -q -B "$3" 2>/dev/null; rm -f "$STATUSLINE_CACHE_DIR"/git-*
+    TERM_WIDTH=$(( $2 + OVERHEAD )) bash "$SCRIPT" <<<"{\"model\":{\"display_name\":\"$4\"},\"cwd\":\"$REPO\",\"cost\":{\"total_cost_usd\":0.5},\"context_window\":{\"context_window_size\":200000,\"current_usage\":{\"input_tokens\":45000,\"cache_read_input_tokens\":30000}}}" \
+        | sed -n "$1p" | sed $'s/\033\[[0-9;]*m//g'
 }
+line1() { line 1 "$@"; }
 expect() { # description, line, pattern it must match, [pattern it must not]
     local ok=1
     case "$2" in $3) ;; *) ok=0 ;; esac
@@ -118,5 +121,23 @@ expect "usable=95, long branch: cwd gives way before the model name" \
     "$(line1 95 "$LONG" "$M3")" "Fable 5.2 │ ⎇ *" "*$DIR*"
 expect "usable=68, long branch: model falls back to its family, not its version" \
     "$(line1 68 "$LONG" "$M3")" "Fable │ ⎇ *" "*$DIR*"
+expect "usable=50: the narrow tier shows the cwd too, now it has the room" \
+    "$(line1 50 "$SHORT" "$M3")" "Fable 5.2 │ $DIR │ ⎇ main ✔"
+# The head is 9 + 3 + the cwd, and "│ ⎇ " plus the dirty mark take 7 more.
+left=$(( 50 - 12 - ${#DIR} - 7 ))
+expect "usable=50, long branch: the branch is cut to the room the head leaves" \
+    "$(line1 50 "$LONG" "$M3")" "Fable 5.2 │ $DIR │ ⎇ ${LONG:0:$((left-1))}… ✔"
+expect "usable=60, long branch: with room to spare the branch stops at its cap" \
+    "$(line1 60 "$LONG" "$M3")" "Fable 5.2 │ $DIR │ ⎇ ${LONG:0:23}… ✔"
+
+# The context figure sat at the end of line one, which is the end the renderer
+# clips, so on a narrow pane with a long branch it was the first thing lost.
+echo "Narrow tier: the context figure has a line of its own and is never cut:"
+for u in 20 30 40 50 67; do
+    expect "usable=$u, long branch: line two is the whole context figure" \
+        "$(line 2 "$u" "$LONG" "$M2")" "█░░░ 75k/200k 37%"
+done
+expect "usable=20, long branch: line one keeps the model family and some branch" \
+    "$(line1 20 "$LONG" "$M2")" "Opus │ ⎇ feature/… ✔"
 
 echo; echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]
