@@ -23,8 +23,8 @@ BRANCHES = ["main", "feature/some-longer-branch-name",
 MODELS = ["Opus 5", "Opus 5 (1M context)"]
 # Starts at 19, which the script floors to 20 usable columns: the narrow tier
 # budgets the branch against what line one has left, so nothing may overflow
-# however narrow the pane, including the band from RL_MIN_WIDTH up, where the
-# usage group is shown but has few columns to spare.
+# however narrow the pane, and the usage group is shown at every width, down
+# to its bar-less rungs, with few columns to spare.
 WIDTHS = range(19, 245, 10)
 # The cwd basename is rendered at the widest layouts and is capped by
 # CWD_MAX_LEN; vary it, since a long project directory was one of the ways

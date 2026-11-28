@@ -60,12 +60,10 @@ check() { # usable, branch, model, cost
     # INVARIANT 3: the usage group always gets a line of its own, the last, so
     # that the reset times and the pace figure have room whatever line one
     # holds. The count is exact, so the layout cannot jump with the branch.
-    # Below RL_MIN_WIDTH there is no group, so one line fewer is expected.
+    # Bar-less rungs keep the group down to the 20-column minimum.
     if [ -z "$why" ]; then
-        local want=$max_lines
-        [ "$u" -lt 35 ] && want=$(( want - 1 ))
-        if [ "$n" != "$want" ]; then why="$n lines, expected $want"
-        elif [ "$u" -ge 35 ]; then
+        if [ "$n" != "$max_lines" ]; then why="$n lines, expected $max_lines"
+        else
             case "$(printf '%s\n' "$out" | tail -n 1 | sed $'s/\033\[[0-9;]*m//g')" in
                 5h*) ;; *) why="usage not on its own line" ;;
             esac
@@ -139,5 +137,15 @@ for u in 20 30 40 50 67; do
 done
 expect "usable=20, long branch: line one keeps the model family and some branch" \
     "$(line1 20 "$LONG" "$M2")" "Opus │ ⎇ feature/… ✔"
+
+# Below the narrowest rung with bars the usage group falls back to the bare
+# numbers rather than disappearing, and gives up the per-model figure last.
+echo "Narrow tier: the usage group survives as numbers once no bars fit:"
+expect "usable=27: bars are still preferred whenever they fit" \
+    "$(line 3 27 "$SHORT" "$M1")" "5h ░░░░░░ 5% │ 7d ░░░░░░ 7%"
+expect "usable=24: no bars fit, so the numbers, per-model one included" \
+    "$(line 3 24 "$SHORT" "$M1")" "5h 5% │ 7d 7% Fable 10%"
+expect "usable=20: the 5h and 7d numbers alone" \
+    "$(line 3 20 "$SHORT" "$M1")" "5h 5% │ 7d 7%"
 
 echo; echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]

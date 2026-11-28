@@ -124,31 +124,28 @@ out=$(render 245)
                      || bad "30min old: refetched, not held for the hour" "$out"
 
 # ------------------------------------------------- bars shown => bars refreshed
-# The refresh is gated on the same width check as the bars themselves, so the
-# two must agree at every width, 35 being RL_MIN_WIDTH -- the narrowest usable
-# width the bars still fit on their own line.
+# The group is shown at every width now, down to the 20-column minimum where
+# only the bare numbers fit, so every width must refresh it too.
 echo
-echo "Every width that shows the bars refreshes them:"
+echo "Every width refreshes the usage group it shows:"
 
-for u in 245 115 85 68 50 35; do
+for u in 245 115 85 68 50 35 34 20; do
     cached_response_aged 360
     out=$(render "$u")
     if case "$out" in *"5h"*) true ;; *) false ;; esac; then
-        [ "$(calls)" = "1" ] && ok "usable $u: bars shown and refreshed" \
-                             || bad "usable $u: bars shown but served stale" "$out"
+        [ "$(calls)" = "1" ] && ok "usable $u: group shown and refreshed" \
+                             || bad "usable $u: group shown but served stale" "$out"
     else
-        bad "usable $u: expected the bars to be shown" "$out"
+        bad "usable $u: expected the group to be shown" "$out"
     fi
 done
 
-# One column below RL_MIN_WIDTH the group is dropped entirely — nothing is
-# shown, so nothing should be paid for either.
+# The group used to be dropped below the width two bars need, and the fetch
+# with it. Where no bar fits now, the fresh numbers are shown without one.
 cached_response_aged 360
-out=$(render 34)
-case "$out" in *"5h"*) bad "usable 34: no bars below the group's floor" "$out" ;;
-               *) ok "usable 34: no bars below the group's floor" ;; esac
-[ "$(calls)" = "0" ] && ok "usable 34: no API call when no bars are shown" \
-                     || bad "usable 34: no API call when no bars are shown" "$out"
+out=$(render 20)
+case "$out" in *"5h 42% │ 7d 44%"*) ok "usable 20: the fresh numbers are shown without bars" ;;
+               *) bad "usable 20: the fresh numbers are shown without bars" "$out" ;; esac
 
 # --------------------------------------------------------- offline retry backoff
 # With no network, curl can burn --max-time 10 before giving up. A failed fetch

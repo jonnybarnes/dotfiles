@@ -11,8 +11,6 @@ SHOW_TOKENS=true        # token usage bar
 SHOW_THINKING=true      # extended thinking indicator
 SHOW_RATE_LIMITS=true   # 5h / 7d rate limit bars
 SHOW_MODEL_LIMIT=true   # per-model weekly limit bar (e.g. Fable), when the API reports one
-RL_MIN_WIDTH=35         # narrowest usable width the 5h + 7d bars fit on their own
-                        # line: two of "5h ██████ 100%" plus a separator, +4
 COMPACT_WIDTH=100       # below this, cut the branch to what line one has room for
 BRANCH_MAX_LEN=28       # truncate branch names longer than this
 CWD_MAX_LEN=20          # truncate the cwd basename longer than this
@@ -429,6 +427,8 @@ rl_lean=""
 rl_pace=""
 rl_time=""
 rl_rich=""
+rl_num_lean=""
+rl_num_bare=""
 pace_len=""
 
 # Model — color by family
@@ -557,9 +557,9 @@ fi
 
 # ===== Rate limits (API, cached USAGE_CACHE_SECS) =====
 # Always rendered on a line of its own; which variant is emitted is decided by
-# the measured ladder at the end. Skipped below RL_MIN_WIDTH, where not even
-# the two bars fit on that line -- and skipping it also means no API call.
-if $SHOW_RATE_LIMITS && [ "$USABLE_WIDTH" -ge "$RL_MIN_WIDTH" ] 2>/dev/null; then
+# the measured ladder at the end. Not gated on width: its narrowest rung, the
+# two bare percentages, fits the 20-column minimum USABLE_WIDTH is floored at.
+if $SHOW_RATE_LIMITS; then
     api_cache="$CACHE_DIR/statusline-usage-cache.json"
     fail_marker="$CACHE_DIR/statusline-usage-fail"
     needs_refresh=true
@@ -775,14 +775,16 @@ EOF
             fi
         fi
 
-        # Five nested variants of the rate-limit group, each rung giving up the
+        # Seven nested variants of the rate-limit group, each rung giving up the
         # least useful thing left:
-        #   rl_rich  bars + pace + reset times + extra usage
-        #   rl_time  bars + pace + reset times
-        #   rl_pace  bars + pace
-        #   rl_lean  bars, per-model included
-        #   rl_bare  the 5h and 7d bars alone
-        # The ladder at the end emits the richest one that fits line two.
+        #   rl_rich      bars + pace + reset times + extra usage
+        #   rl_time      bars + pace + reset times
+        #   rl_pace      bars + pace
+        #   rl_lean      bars, per-model included
+        #   rl_bare      the 5h and 7d bars alone
+        #   rl_num_lean  percentages only, per-model included
+        #   rl_num_bare  the 5h and 7d percentages alone
+        # The ladder at the end emits the richest one that fits its line.
         # Keeping the leaner rungs matters: extra-usage credits add ~30 columns
         # and the two timestamps ~26, either of which can overflow the line.
         seg_5h="${dim}5h${reset} $(build_bar "${five_hour_pct:-0}" "$bar_width") ${cyan}${five_hour_pct:-0}%${reset}"
@@ -793,7 +795,8 @@ EOF
         # the pair and saves a separator plus a second timestamp.
         seg_scoped=""
         if $SHOW_MODEL_LIMIT && [ -n "$scoped_name" ]; then
-            seg_scoped=" ${dim}$(esc_data "$(truncate_str "$scoped_name" 8)")${reset} $(build_bar "${scoped_pct:-0}" "$bar_width") ${cyan}${scoped_pct:-0}%${reset}"
+            scoped_label=$(esc_data "$(truncate_str "$scoped_name" 8)")
+            seg_scoped=" ${dim}${scoped_label}${reset} $(build_bar "${scoped_pct:-0}" "$bar_width") ${cyan}${scoped_pct:-0}%${reset}"
         fi
 
         # Extra usage, when the account has it enabled.
@@ -812,6 +815,15 @@ EOF
         rl_bare="${seg_5h}${seg_7d}"
         rl_lean="${rl_bare}${seg_scoped}"
         rl_pace="${rl_lean}${seg_pace}"
+
+        # The bar-less rungs, for a pane too narrow for even two bars: there
+        # the percentages are the whole message, and a bar only restates its
+        # number, so the bars go before the group does.
+        rl_num_bare="${dim}5h${reset} ${cyan}${five_hour_pct:-0}%${reset}${sep}${dim}7d${reset} ${cyan}${seven_day_pct:-0}%${reset}"
+        rl_num_lean="$rl_num_bare"
+        if [ -n "$seg_scoped" ]; then
+            rl_num_lean+=" ${dim}${scoped_label}${reset} ${cyan}${scoped_pct:-0}%${reset}"
+        fi
 
         # rl_time interleaves rather than appends: the 5h timestamp sits with
         # its own bar, and the 7d one closes the weekly group it shares with
@@ -854,14 +866,17 @@ fi
 #
 # Every rung is fit-checked, the last one included, so nothing is chosen that
 # the renderer would clip, whatever the model name, the extra-usage width or
-# the percentages the API reports. If not even the two bars fit, the group is
-# dropped rather than overflowed.
+# the percentages the API reports. The bar-less rungs are reached only when no
+# rung with bars fits; if not even the two bare percentages fit, which the
+# 20-column floor rules out, the group is dropped rather than overflowed.
 if [ -n "$rl_bare" ]; then
-    if   [ "$(vis_len "$rl_rich")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_rich"
-    elif [ "$(vis_len "$rl_time")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_time"
-    elif [ "$pace_len"             -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_pace"
-    elif [ "$(vis_len "$rl_lean")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_lean"
-    elif [ "$(vis_len "$rl_bare")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_bare"
+    if   [ "$(vis_len "$rl_rich")"     -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_rich"
+    elif [ "$(vis_len "$rl_time")"     -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_time"
+    elif [ "$pace_len"                 -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_pace"
+    elif [ "$(vis_len "$rl_lean")"     -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_lean"
+    elif [ "$(vis_len "$rl_bare")"     -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_bare"
+    elif [ "$(vis_len "$rl_num_lean")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_num_lean"
+    elif [ "$(vis_len "$rl_num_bare")" -le "$USABLE_WIDTH" ]; then out+=$'\n'"$rl_num_bare"
     fi
 fi
 
