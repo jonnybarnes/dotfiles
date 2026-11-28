@@ -31,7 +31,7 @@ cleanup() { rm -rf "$STATUSLINE_CACHE_DIR" "$REPO" "$SHIM"; }
 trap cleanup EXIT
 
 git -C "$REPO" init -q 2>/dev/null
-git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+git -C "$REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init 2>/dev/null
 
 # Seed the usage cache. Without a fixture the first render treats the rate
 # limits as live and curls /api/oauth/usage with the real OAuth token, which

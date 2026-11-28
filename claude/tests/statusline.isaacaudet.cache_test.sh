@@ -27,7 +27,7 @@ cleanup() { rm -rf "$STATUSLINE_CACHE_DIR" "$REPO" "$STUB"; }
 trap cleanup EXIT
 
 git -C "$REPO" init -q 2>/dev/null
-git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+git -C "$REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init 2>/dev/null
 
 # A curl stub, first on PATH, records each call and replies with $CURL_REPLY.
 # Every refresh in this file goes through it, so no test can reach the real

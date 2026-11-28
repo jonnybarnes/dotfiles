@@ -66,7 +66,7 @@ def main():
         os.makedirs(repo, exist_ok=True)
         subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
         subprocess.run(["git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t",
-                        "commit", "-q", "--allow-empty", "-m", "i"], check=True)
+                        "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "i"], check=True)
         for br in BRANCHES:
               subprocess.run(["git", "-C", repo, "checkout", "-q", "-B", br], capture_output=True)
               for f in os.listdir(CACHE_DIR):

@@ -32,7 +32,7 @@ cat > "$CACHE" <<'JSON'
 JSON
 
 git -C "$REPO" init -q 2>/dev/null
-git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+git -C "$REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init 2>/dev/null
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass+1)); }

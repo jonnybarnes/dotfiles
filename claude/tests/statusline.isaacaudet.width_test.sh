@@ -29,7 +29,7 @@ cat > "$CACHE" <<'JSON'
  "limits":[{"kind":"weekly_scoped","group":"weekly","percent":10,"resets_at":"2026-08-28T02:00:00+00:00","scope":{"model":{"display_name":"Fable"}},"is_active":true}]}
 JSON
 git -C "$REPO" init -q 2>/dev/null
-git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+git -C "$REPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init 2>/dev/null
 
 widths() { python3 -c "
 import sys,re,unicodedata
