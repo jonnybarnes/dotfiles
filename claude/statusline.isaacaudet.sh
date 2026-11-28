@@ -334,37 +334,70 @@ format_reset_time() {
 }
 
 # ===== Extract JSON =====
-model_name=$(echo "$input" | jq -r '.model.display_name // "Claude"')
-cwd=$(echo "$input"        | jq -r '.cwd // empty')
-cost_usd=$(echo "$input"   | jq -r '.cost.total_cost_usd // empty')
+# One jq pass for the whole payload: the status line re-renders on every
+# redraw, and a process per field was most of what a render cost (the
+# rate-limit section below had the same problem).
+#
+# Sharing a pass must not mean sharing a failure. `//` does not catch errors,
+# so a field of the wrong shape ("model" as a bare string) would abort the
+# pass and blank every field read with it: each path is wrapped in `(...)?`
+# to cost only itself, as it did with a process of its own.
+#
+# One field per line, so a newline inside a value would shift every later
+# field along by one. `first_line` keeps what `read` used to take from a
+# multi-line value. The model name instead has its inner newlines flattened,
+# which is what esc_data does to them before display anyway, and its trailing
+# ones dropped as $(...) used to. The cwd is also the path git is run in, so
+# its inner newlines have to survive: it goes last and takes everything that
+# is left.
+#
+# Thinking and effort come from the payload, not from alwaysThinkingEnabled in
+# settings.json: Option+T toggles thinking for the session only and never
+# writes the file, so a settings read reports the wrong state for the rest of
+# the session. Absent means enabled, mirroring Claude Code's own
+# `thinking:{enabled: lt !== false}`.
+{
+    IFS= read -r model_name
+    IFS= read -r cost_usd
+    IFS= read -r size
+    IFS= read -r input_tokens
+    IFS= read -r cache_create
+    IFS= read -r cache_read
+    IFS= read -r sl_thinking
+    IFS= read -r effort
+    IFS= read -r -d '' cwd
+} <<EOF
+$(echo "$input" | jq -r '
+    def first_line: tostring | split("\n") | (.[0] // "");
+    (((.model.display_name)? // "Claude") | tostring | sub("\n+$"; "") | gsub("\n"; " ")),
+    ([ ((.cost.total_cost_usd)? // ""),
+       ((.context_window.context_window_size)? // 200000),
+       ((.context_window.current_usage.input_tokens)? // 0),
+       ((.context_window.current_usage.cache_creation_input_tokens)? // 0),
+       ((.context_window.current_usage.cache_read_input_tokens)? // 0),
+       # `== false` rather than `// false`, which the falsy `//` would flip to
+       # true. The comparison sits inside the `?` so a failed lookup still
+       # yields a line.
+       (if ((.thinking.enabled == false)? // false) then "false" else "true" end),
+       ((.effort.level)? // "")
+     ] | .[] | first_line),
+    ((.cwd)? // "")')
+EOF
+cwd="${cwd%$'\n'}"                      # the newline the here-document adds
+
 # Formatted here rather than where it is rendered: the line-one width budget
 # needs its width, and it is not fixed ("$4.61" vs "$1234.56").
 cost_fmt=""
 [ -n "$cost_usd" ] && cost_fmt=$(printf '%.2f' "$cost_usd" 2>/dev/null)
 
-size=$(echo "$input" | jq -r '.context_window.context_window_size // 200000')
 [ "$size" -eq 0 ] 2>/dev/null && size=200000
 
-input_tokens=$(echo "$input" | jq -r '.context_window.current_usage.input_tokens // 0')
-cache_create=$(echo "$input" | jq -r '.context_window.current_usage.cache_creation_input_tokens // 0')
-cache_read=$(echo "$input"   | jq -r '.context_window.current_usage.cache_read_input_tokens // 0')
 current=$(( input_tokens + cache_create + cache_read ))
 
 used_tokens=$(format_tokens $current)
 total_tokens=$(format_tokens $size)
 pct_used=$(( size > 0 ? current * 100 / size : 0 ))
 
-# Thinking and effort come from the payload, not from alwaysThinkingEnabled in
-# settings.json: Option+T toggles thinking for the session only and never
-# writes the file, so a settings read reports the wrong state for the rest of
-# the session. Absent means enabled, mirroring Claude Code's own
-# `thinking:{enabled: lt !== false}`.
-# Both in one jq pass: the status line re-renders on every redraw, so a
-# process per field is the dominant cost (see the rate-limit section below).
-# `== false` rather than `// false`, which jq's falsy `//` would flip to true.
-{ IFS= read -r sl_thinking; IFS= read -r effort; } <<EOF
-$(echo "$input" | jq -r '(if .thinking.enabled == false then "false" else "true" end), (.effort.level // "")')
-EOF
 thinking_on=true
 [ "$sl_thinking" = "false" ] && thinking_on=false
 

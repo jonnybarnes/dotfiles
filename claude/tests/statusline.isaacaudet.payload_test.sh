@@ -164,4 +164,29 @@ out=$(render 250 "$REPO" 'Opus\n5')
 [ "$(count "$out")" = "2" ] && ok "literal backslash-n in model name does not split the line" \
                             || bad "literal backslash-n in model name does not split the line" "$out"
 
+# ------------------------------------------------- fields of the wrong shape
+# The payload is read in one jq pass, so a field jq cannot index must cost
+# that field alone, not every field read alongside it.
+echo; echo "A malformed field costs only itself:"
+raw() { printf '%s' "$2" | TERM_WIDTH="$1" bash "$SCRIPT" 2>&1 | sed $'s/\033\[[0-9;]*m//g'; }
+expect() { # description, line one, pattern it must match
+    case "$2" in $3) ok "$1" ;; *) bad "$1" "$2" ;; esac
+}
+# JSON in single quotes, rendered outside the expect call: bash 3.2 mangles \"
+# inside a command substitution that is itself inside double quotes.
+line1() { raw 250 "$1" | sed -n 1p; }
+CWD_JSON='"cwd":"'"$REPO"'"'
+out=$(line1 '{"model":"Opus 5",'"$CWD_JSON"',"cost":{"total_cost_usd":3}}')
+expect "model given as a string: cwd, branch, size and cost survive" "$out" '* │ ⎇ * 0/200k 0% *$3.00'
+out=$(line1 '{"thinking":"on","model":{"display_name":"Opus 5"},'"$CWD_JSON"'}')
+expect "thinking given as a string: the model name survives" "$out" 'Opus 5 │ *'
+out=$(line1 '{"effort":"high","model":{"display_name":"Opus 5"},'"$CWD_JSON"'}')
+expect "effort given as a string: the model name survives" "$out" 'Opus 5 │ *◆ thinking*'
+out=$(line1 '{"model":{"display_name":"Opus 5\n"},'"$CWD_JSON"'}')
+expect "trailing newline in the model name adds no column" "$out" 'Opus 5 │ *'
+out=$(line1 '{"effort":{"level":"high\n"},'"$CWD_JSON"'}')
+expect "trailing newline in the effort level: still that level" "$out" '*◆ high*'
+out=$(line1 '{"effort":{"level":"high\nmax"},'"$CWD_JSON"'}')
+expect "second line in the effort level is ignored" "$out" '*◆ high*'
+
 echo; echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]
