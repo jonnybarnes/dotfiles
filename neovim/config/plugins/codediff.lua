@@ -1,5 +1,7 @@
 vim.pack.add({ 'https://github.com/esmuellert/codediff.nvim' })
 
+local git = require('config.git')
+
 require('codediff').setup({
   diff = {
     -- Inline, GitHub-style: side-by-side is unreadable at laptop width. `t`
@@ -23,39 +25,8 @@ map('<leader>gd', '<Cmd>CodeDiff<CR>', 'Diff working tree')
 map('<leader>gh', '<Cmd>CodeDiff history %<CR>', 'File history')
 map('<leader>gH', '<Cmd>CodeDiff history<CR>', 'Branch history')
 
--- A remote's cached HEAD, or nil if it has none. Kept current by
--- fetch.followRemoteHEAD in the gitconfig and by `git sync`; without
--- those this is whatever the default branch was at clone time.
-local function remote_head(remote)
-  local prefix = 'refs/remotes/' .. remote .. '/'
-  -- --quiet so a remote with no cached HEAD stays silent rather than having its
-  -- error text come back as the branch name.
-  local ref = vim.fn.systemlist('git symbolic-ref --quiet ' .. prefix .. 'HEAD')[1]
-  if not ref or ref:sub(1, #prefix) ~= prefix then
-    return nil
-  end
-  return ref:sub(#prefix + 1)
-end
-
--- The base branch name varies per repo (main, master, totara-20, ...), so ask a
--- remote rather than hardcoding one. origin first: in the fork workflow that is
--- my fork, and `git sync` keeps its default branch level with upstream's. Only
--- then upstream, then whatever remotes exist - `git remote` sorts them
--- alphabetically, so first-available on its own can hand back a colleague's fork.
-local function default_branch()
-  local candidates = { 'origin', 'upstream' }
-  vim.list_extend(candidates, vim.fn.systemlist('git remote'))
-  for _, remote in ipairs(candidates) do
-    local branch = remote_head(remote)
-    if branch then
-      return branch
-    end
-  end
-  return ''
-end
-
 map('<leader>gm', function()
-  vim.ui.input({ prompt = 'Diff against: ', default = default_branch() }, function(rev)
+  vim.ui.input({ prompt = 'Diff against: ', default = git.default_branch() }, function(rev)
     if rev and rev ~= '' then
       -- rev...HEAD is merge-base semantics: what this branch added, not what
       -- the base branch has moved on to since.
@@ -92,7 +63,7 @@ map('<leader>gr', function()
 end, 'Review a commit')
 
 map('<leader>gR', function()
-  vim.ui.input({ prompt = 'Commits since: ', default = default_branch() }, function(rev)
+  vim.ui.input({ prompt = 'Commits since: ', default = git.default_branch() }, function(rev)
     if rev and rev ~= '' then
       -- Commit-by-commit rather than squashed: the history panel lists each
       -- commit the branch is missing, oldest first, so they read in the order

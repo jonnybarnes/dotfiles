@@ -1,5 +1,6 @@
 vim.pack.add({ 'https://github.com/lewis6991/gitsigns.nvim' })
 
+local git = require('config.git')
 local gitsigns = require('gitsigns')
 
 gitsigns.setup()
@@ -52,6 +53,57 @@ map('n', '<leader>hb', function()
 end, 'Blame line')
 
 map('n', '<leader>hq', gitsigns.setqflist, 'Hunks to quickfix')
+
+-- Base
+-- Point the signs at a branch instead of the index, so walking the whole tree
+-- shows what this branch changed. nil means the index, gitsigns' default.
+local base = nil
+
+map('n', '<leader>hm', function()
+  vim.ui.input({ prompt = 'Signs against: ', default = git.default_branch() }, function(rev)
+    if not rev or rev == '' then
+      return
+    end
+    -- The merge base, not the branch tip: what this branch added, not what the
+    -- base branch has moved on to since. vim.system rather than systemlist,
+    -- which folds git's warnings on stderr into the sha.
+    local result = vim.system({ 'git', 'merge-base', rev, 'HEAD' }, { text = true }):wait()
+    if result.code ~= 0 then
+      vim.notify('No merge base with ' .. rev .. ': ' .. vim.trim(result.stderr), vim.log.levels.ERROR)
+      return
+    end
+    local sha = vim.trim(result.stdout)
+    gitsigns.change_base(sha, true, function(err)
+      if err then
+        -- Gitsigns stops at the first buffer that cannot resolve the sha, such
+        -- as a file open from another repo, leaving some buffers moved and
+        -- some not. Put them all back rather than sit half way.
+        gitsigns.reset_base(true)
+        vim.notify('Signs left on the index: ' .. err, vim.log.levels.ERROR)
+        return
+      end
+      base = sha
+      -- Said out loud because nothing else shows a base is set, and while it
+      -- is, stage and reset work on hunks against it, not against the index.
+      vim.notify('Signs against ' .. rev .. '. Stage and reset now act on those hunks too')
+    end)
+  end)
+end, 'Signs against branch')
+
+map('n', '<leader>hM', function()
+  base = nil
+  gitsigns.reset_base(true)
+end, 'Signs against index')
+
+-- nvim-tree only colours working-tree status and cannot follow the base, so
+-- this is the list of what the signs are showing. --relative because fzf-lua
+-- opens paths from the cwd, and git prints them from the repo root.
+map('n', '<leader>hf', function()
+  require('fzf-lua').files({
+    prompt = 'Changed> ',
+    cmd = 'git diff --name-only --relative --diff-filter=d ' .. (base or ''),
+  })
+end, 'Files changed against base')
 
 -- Toggles
 map('n', '<leader>tb', gitsigns.toggle_current_line_blame, 'Toggle line blame')

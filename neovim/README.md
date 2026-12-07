@@ -75,6 +75,25 @@ anything.
 - **Diagnostic signs are letters** (`E` `W` `I` `H`) rather than icons, and do
   not update while you are in insert mode.
 
+## Seeing a branch's changes while browsing
+
+`<leader>hm` points the gitsigns signs at the merge base with a branch instead
+of the index, so every file you open shows what the branch changed. `<leader>hf`
+lists the changed files, and `<leader>hM` puts the signs back on the index.
+
+- **Stage and reset follow the base.** While one is set, `<leader>hs`,
+  `<leader>hr` and the buffer versions act on hunks against the merge base, so a
+  reset can undo committed work, not just uncommitted edits.
+- **The base is worked out once**, when you press the key. After switching
+  branch or rebasing, press `<leader>hm` again.
+- **It fails while a file from another repo is open**, because gitsigns changes
+  the base for every buffer and that one cannot resolve the commit. The signs
+  go back to the index; close the stray buffer and try again.
+- **The tree does not mark the changed files.** nvim-tree only colours
+  working-tree status, which is why the picker exists.
+- **For one older commit on its own**, use `<leader>gr`: the signs compare the
+  base with the working tree, so they would include every commit since.
+
 ## PHP / LSP
 
 `lsp/phpactor.lua` is the only language server configured, enabled from
