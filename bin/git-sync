@@ -10,6 +10,12 @@ set -e
 
 git rev-parse --git-dir > /dev/null
 
+# Every fetch and push below is its own ssh connection, and 1Password wants a
+# TouchID approval for each one. Share a single connection per host instead, so
+# only the first has to authenticate. It lingers for a minute after its last
+# use, then ssh closes it and removes the socket itself.
+export GIT_SSH_COMMAND="ssh -o ControlMaster=auto -o ControlPath=$HOME/.ssh/cm-%C -o ControlPersist=60"
+
 # The branch belongs to upstream in a fork, and to origin when there is no
 # fork in play.
 if git remote get-url upstream > /dev/null 2>&1; then
