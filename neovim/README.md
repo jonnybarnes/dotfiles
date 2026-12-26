@@ -35,10 +35,10 @@ machine gets the same set.
 
 On the other machine, `vim.pack` installs any plugin that is missing, but it
 leaves an installed plugin on its old revision when a pulled lockfile has moved
-it. `bin/nvim-pack-sync` puts those back on the locked revision, and
-`bootstrap.sh` registers it as a `post-merge` hook on this repo, so `git pull`
-runs it. Run `nvim-pack-sync --check` to see what has drifted without changing
-anything.
+it, and leaves a dropped one on disk. `bin/nvim-pack-sync` puts the first kind
+back on the locked revision and deletes the second, and `bootstrap.sh` registers
+it as a `post-merge` hook on this repo, so `git pull` runs it. Run
+`nvim-pack-sync --check` to see what is out of line without changing anything.
 
 > [!NOTE]
 > nvim-web-devicons needs a Nerd Font in the terminal or the icons render as

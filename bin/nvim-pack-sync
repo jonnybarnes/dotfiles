@@ -8,6 +8,10 @@
 # compares each plugin's checked-out revision with the lockfile and, if any
 # differ, has a headless nvim move them to the lockfile's revision.
 #
+# A plugin dropped from the lockfile is left on disk too, and worse, nvim takes
+# it for a damaged lockfile and writes the entry back on the next start. Those
+# get deleted, unless the config still loads them, which vim.pack.del() refuses.
+#
 # Runs as a post-merge hook on the dotfiles repo (bootstrap.sh registers it), so
 # a `git pull` that brings in a new lockfile sorts the plugins out too.
 #
@@ -27,34 +31,51 @@ if [[ ! -r $lockfile ]]; then
     exit 1
 fi
 
+# Read on its own rather than in the for loop, where set -e would miss a jq
+# failure and an unreadable lockfile would make every plugin look dropped. -e
+# makes an empty file a failure too.
+locked=$(jq -er '.plugins | to_entries[] | "\(.key) \(.value.rev)"' $lockfile)
+
 drifted=()
 missing=()
-for name rev in $(jq -r '.plugins | to_entries[] | "\(.key) \(.value.rev)"' $lockfile); do
+dropped=()
+typeset -A revs
+for name rev in ${=locked}; do
+    revs[$name]=$rev
     if [[ ! -d $packdir/$name ]]; then
         missing+=($name)
     elif [[ $(git -C $packdir/$name rev-parse HEAD) != $rev ]]; then
         drifted+=($name)
     fi
 done
+for dir in $packdir/*(N/); do
+    (( ${+revs[${dir:t}]} )) || dropped+=(${dir:t})
+done
 
-if (( ! ${#drifted} && ! ${#missing} )); then
+if (( ! ${#drifted} && ! ${#missing} && ! ${#dropped} )); then
     $check_only && echo "nvim plugins match the lockfile"
     exit 0
 fi
 
 (( ${#drifted} )) && echo "nvim plugins not at their locked revision: ${drifted[*]}"
 (( ${#missing} )) && echo "nvim plugins not installed: ${missing[*]}"
+(( ${#dropped} )) && echo "nvim plugins no longer in the lockfile: ${dropped[*]}"
 $check_only && exit 1
 
 # Starting nvim with the real config installs the missing plugins, since every
 # plugin file calls vim.pack.add(). Then move the drifted ones to the lockfile's
-# revision, without the confirmation buffer that a headless nvim cannot answer.
+# revision, without the confirmation buffer that a headless nvim cannot answer,
+# and delete the dropped ones.
 names='{'
 for name in $drifted; do names+="'$name',"; done
 names+='}'
+dropped_names='{'
+for name in $dropped; do dropped_names+="'$name',"; done
+dropped_names+='}'
 echo "Syncing nvim plugins to the lockfile"
 nvim --headless \
     -c "lua local n = $names; if #n > 0 then vim.pack.update(n, { target = 'lockfile', force = true }) end" \
+    -c "lua local n = $dropped_names; if #n > 0 then vim.pack.del(n) end" \
     -c 'qa'
 echo
 
